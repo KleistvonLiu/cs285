@@ -35,16 +35,30 @@ class ValueCritic(nn.Module):
         )
 
     def forward(self, obs: torch.Tensor) -> torch.Tensor:
-        # TODO: implement the forward pass of the critic network
-        pass
-        
+        """
+        Forward pass of the critic.
+        Returns a flat tensor of shape (batch_size,) for convenience.
+        """
+        values = self.network(obs)          # (B, 1)
+        return values.squeeze(-1)           # (B,)
 
     def update(self, obs: np.ndarray, q_values: np.ndarray) -> dict:
-        obs = ptu.from_numpy(obs)
-        q_values = ptu.from_numpy(q_values)
+        obs_t = ptu.from_numpy(obs)
+        q_t = ptu.from_numpy(q_values)
 
-        # TODO: update the critic using the observations and q_values
-        loss = None
+        # Make sure target is shape (B,)
+        if q_t.ndim > 1:
+            q_t = q_t.squeeze(-1)
+
+        # Predicted values: (B,)
+        v_t = self.forward(obs_t)
+
+        # MSE loss between baseline and Monte Carlo returns
+        loss = F.mse_loss(v_t, q_t)
+
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Baseline Loss": ptu.to_numpy(loss),

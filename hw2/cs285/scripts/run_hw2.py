@@ -1,10 +1,12 @@
 import os
+import sys
 import time
+
+# Ensure local `cs285/` is importable when running as a script, e.g.
+# `python cs285/scripts/run_hw2.py ...` from the `hw2/` directory.
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from cs285.agents.pg_agent import PGAgent
-
-import os
-import time
 
 import gym
 import numpy as np
@@ -32,7 +34,9 @@ def run_training_loop(args):
 
     # add action noise, if needed
     if args.action_noise_std > 0:
-        assert not discrete, f"Cannot use --action_noise_std for discrete environment {args.env_name}"
+        assert (
+            not discrete
+        ), f"Cannot use --action_noise_std for discrete environment {args.env_name}"
         env = ActionNoiseWrapper(env, args.seed, args.action_noise_std)
 
     max_ep_len = args.ep_len or env.spec.max_episode_steps
@@ -68,17 +72,27 @@ def run_training_loop(args):
 
     for itr in range(args.n_iter):
         print(f"\n********** Iteration {itr} ************")
+
         # TODO: sample `args.batch_size` transitions using utils.sample_trajectories
         # make sure to use `max_ep_len`
-        trajs, envsteps_this_batch = None, None  # TODO
+        trajs, envsteps_this_batch = utils.sample_trajectories(
+            env, agent.actor, args.batch_size, max_ep_len
+        )
         total_envsteps += envsteps_this_batch
-
+        print(f"\n********** Iteration {itr} finished sample trajectories ************")
+        
         # trajs should be a list of dictionaries of NumPy arrays, where each dictionary corresponds to a trajectory.
         # this line converts this into a single dictionary of lists of NumPy arrays.
         trajs_dict = {k: [traj[k] for traj in trajs] for k in trajs[0]}
 
         # TODO: train the agent using the sampled trajectories and the agent's update function
-        train_info: dict = None
+        train_info: dict = agent.update(
+            trajs_dict["observation"],
+            trajs_dict["action"],
+            trajs_dict["reward"],
+            trajs_dict["terminal"],
+        )
+        print(f"\n********** Iteration {itr} finished agent update ************")
 
         if itr % args.scalar_log_freq == 0:
             # save eval metrics
@@ -96,11 +110,14 @@ def run_training_loop(args):
                 logs["Initial_DataCollection_AverageReturn"] = logs[
                     "Train_AverageReturn"
                 ]
-
+            tb_step = int(logs["Train_EnvstepsSoFar"])
             # perform the logging
             for key, value in logs.items():
                 print("{} : {}".format(key, value))
-                logger.log_scalar(value, key, itr)
+                # 横轴是iteration
+                # logger.log_scalar(value, key, itr)
+                # 横轴是总环境次数
+                logger.log_scalar(value, key, tb_step)
             print("Done logging...\n\n")
 
             logger.flush()

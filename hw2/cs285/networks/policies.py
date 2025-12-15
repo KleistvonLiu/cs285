@@ -13,8 +13,8 @@ from cs285.infrastructure import pytorch_util as ptu
 class MLPPolicy(nn.Module):
     """Base MLP policy, which can take an observation and output a distribution over actions.
 
-    This class should implement the `forward` and `get_action` methods. The `update` method should be written in the
-    subclasses, since the policy update rule differs for different algorithms.
+    This class implements `forward` and `get_action`.
+    The `update` method should be implemented in subclasses.
     """
 
     def __init__(
@@ -43,39 +43,55 @@ class MLPPolicy(nn.Module):
                 n_layers=n_layers,
                 size=layer_size,
             ).to(ptu.device)
+            # log std is state-independent (common in CS285)
             self.logstd = nn.Parameter(
                 torch.zeros(ac_dim, dtype=torch.float32, device=ptu.device)
             )
             parameters = itertools.chain([self.logstd], self.mean_net.parameters())
 
-        self.optimizer = optim.Adam(
-            parameters,
-            learning_rate,
-        )
-
+        self.optimizer = optim.Adam(parameters, learning_rate)
         self.discrete = discrete
 
     @torch.no_grad()
     def get_action(self, obs: np.ndarray) -> np.ndarray:
-        """Takes a single observation (as a numpy array) and returns a single action (as a numpy array)."""
-        # TODO: implement get_action
-        action = None
+        """Takes a single observation (numpy) and returns a single action (numpy)."""
+        # Ensure obs has batch dimension
+        if obs.ndim == 1:
+            obs_b = obs[None, :]
+        else:
+            obs_b = obs
 
-        return action
+        obs_t = ptu.from_numpy(obs_b)
+        dist = self.forward(obs_t)
+
+        action_t = dist.sample()  # shape: (B,) for discrete, (B, ac_dim) for continuous
+
+        action_np = ptu.to_numpy(action_t)
+        # Return a single action (remove batch dim if present)
+        if action_np.shape[0] == 1:
+            action_np = action_np[0]
+
+        return action_np
 
     def forward(self, obs: torch.FloatTensor):
         """
-        This function defines the forward pass of the network.  You can return anything you want, but you should be
-        able to differentiate through it. For example, you can return a torch.FloatTensor. You can also return more
-        flexible objects, such as a `torch.distributions.Distribution` object. It's up to you!
+        Forward pass: returns a torch.distributions.Distribution over actions.
+        obs is expected to have shape (batch_size, ob_dim).
         """
         if self.discrete:
-            # TODO: define the forward pass for a policy with a discrete action space.
-            pass
+            # Policy for discrete action spaces: Categorical(logits)
+            logits = self.logits_net(obs)  # (B, ac_dim)
+            dist = distributions.Categorical(logits=logits)
+            return dist
         else:
-            # TODO: define the forward pass for a policy with a continuous action space.
-            pass
-        return None
+            # Policy for continuous action spaces: diagonal Gaussian
+            mean = self.mean_net(obs)  # (B, ac_dim)
+            std = torch.exp(self.logstd)  # (ac_dim,)
+            std = std.expand_as(mean)      # (B, ac_dim)
+
+            # Independent makes log_prob sum across action dims -> (B,)
+            dist = distributions.Independent(distributions.Normal(loc=mean, scale=std), 1)
+            return dist
 
     def update(self, obs: np.ndarray, actions: np.ndarray, *args, **kwargs) -> dict:
         """Performs one iteration of gradient descent on the provided batch of data."""
@@ -92,12 +108,30 @@ class MLPPolicyPG(MLPPolicy):
         advantages: np.ndarray,
     ) -> dict:
         """Implements the policy gradient actor update."""
-        obs = ptu.from_numpy(obs)
-        actions = ptu.from_numpy(actions)
-        advantages = ptu.from_numpy(advantages)
+        obs_t = ptu.from_numpy(obs)
+        adv_t = ptu.from_numpy(advantages)
 
-        # TODO: implement the policy gradient actor update.
-        loss = None
+        # Build distribution
+        dist = self.forward(obs_t)
+
+        # Actions must be the right dtype/shape for log_prob
+        if self.discrete:
+            # Many pipelines store discrete actions as float; convert to long indices
+            act_t = ptu.from_numpy(actions).long()
+            # Categorical expects shape (B,) of integer actions
+            if act_t.ndim > 1:
+                act_t = act_t.squeeze(-1)
+        else:
+            act_t = ptu.from_numpy(actions).float()
+
+        logp = dist.log_prob(act_t)  # (B,)
+
+        # Policy gradient loss: maximize E[log pi(a|s) * A] => minimize negative
+        loss = -(logp * adv_t).mean()
+
+        self.optimizer.zero_grad()
+        loss.backward()
+        self.optimizer.step()
 
         return {
             "Actor Loss": ptu.to_numpy(loss),
