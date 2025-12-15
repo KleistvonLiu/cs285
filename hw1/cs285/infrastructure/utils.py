@@ -17,7 +17,8 @@ def sample_trajectory(env, policy, max_path_length, render=False):
     """Sample a rollout in the environment from a policy."""
     
     # initialize env for the beginning of a new rollout
-    ob =  env.reset() # TODO: initial observation after resetting the env
+    reset_result = env.reset()
+    ob = reset_result[0] if isinstance(reset_result, tuple) else reset_result
 
     # init vars
     obs, acs, rewards, next_obs, terminals, image_obs = [], [], [], [], [], []
@@ -32,16 +33,18 @@ def sample_trajectory(env, policy, max_path_length, render=False):
                 img = env.render(mode='single_rgb_array')
             image_obs.append(cv2.resize(img, dsize=(250, 250), interpolation=cv2.INTER_CUBIC))
     
-        # TODO use the most recent ob to decide what to do
-        ac = TODO # HINT: this is a numpy array
+        ac = policy.get_action(ob)
         ac = ac[0]
 
-        # TODO: take that action and get reward and next ob
-        next_ob, rew, done, _ = TODO
-        
-        # TODO rollout can end due to done, or due to max_path_length
+        step_result = env.step(ac)
+        if len(step_result) == 5:
+            next_ob, rew, terminated, truncated, _ = step_result
+            done = terminated or truncated
+        else:
+            next_ob, rew, done, _ = step_result
+
         steps += 1
-        rollout_done = TODO # HINT: this is either 0 or 1
+        rollout_done = done or steps >= max_path_length  # HINT: this is either 0 or 1
         
         # record result of taking that action
         obs.append(ob)
@@ -130,11 +133,11 @@ def compute_metrics(paths, eval_paths):
 
     # decide what to log
     logs = OrderedDict()
-    logs["Eval_AverageReturn"] = np.mean(eval_returns)
-    logs["Eval_StdReturn"] = np.std(eval_returns)
-    logs["Eval_MaxReturn"] = np.max(eval_returns)
+    logs["Eval_AverageReturn"] = np.mean(eval_returns) #平均回报
+    logs["Eval_StdReturn"] = np.std(eval_returns)  
+    logs["Eval_MaxReturn"] = np.max(eval_returns)      
     logs["Eval_MinReturn"] = np.min(eval_returns)
-    logs["Eval_AverageEpLen"] = np.mean(eval_ep_lens)
+    logs["Eval_AverageEpLen"] = np.mean(eval_ep_lens) #平均episode length，环境是有自己的ep len，比它小很多，说明失败比较早
 
     logs["Train_AverageReturn"] = np.mean(train_returns)
     logs["Train_StdReturn"] = np.std(train_returns)
