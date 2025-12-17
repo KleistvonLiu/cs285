@@ -14,8 +14,15 @@ from typing import Dict, Tuple, List
 def sample_trajectory(
     env: gym.Env, policy: MLPPolicy, max_length: int, render: bool = False
 ) -> Dict[str, np.ndarray]:
-    """Sample a rollout in the environment from a policy."""
-    ob = env.reset()
+    """Sample a rollout in the environment from a policy. Compatible with old/new Gym APIs."""
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        ob, info = reset_out  # new API: (obs, info)
+    else:
+        ob, info = reset_out, {}  # old API
+
+    ob = np.asarray(ob)
+
     obs, acs, rewards, next_obs, terminals, image_obs = [], [], [], [], [], []
     steps = 0
 
@@ -26,7 +33,7 @@ def sample_trajectory(
                 img = env.sim.render(camera_name="track", height=500, width=500)[::-1]
             else:
                 img = env.render(mode="rgb_array")
-            
+
             if isinstance(img, list):
                 img = img[0]
 
@@ -34,15 +41,24 @@ def sample_trajectory(
                 cv2.resize(img, dsize=(250, 250), interpolation=cv2.INTER_CUBIC)
             )
 
-        # TODO use the most recent ob to decide what to do
+        # use the most recent ob to decide what to do
         ac = policy.get_action(ob)
 
-        # TODO: take that action and get reward and next ob
-        next_ob, rew, done, info = env.step(ac)
+        # take that action and get reward and next ob (handle new/old step API)
+        step_out = env.step(ac)
+        if isinstance(step_out, tuple) and len(step_out) == 5:
+            next_ob, rew, terminated, truncated, step_info = step_out
+            done = bool(terminated or truncated)
+            info = dict(step_info)
+            info["TimeLimit.truncated"] = bool(truncated)  # keep old-style key if downstream uses it
+        else:
+            next_ob, rew, done, step_info = step_out
+            info = step_info
 
-        # TODO rollout can end due to done, or due to max_length
+        next_ob = np.asarray(next_ob)
+
         steps += 1
-        rollout_done = done or steps > max_length  # HINT: this is either 0 or 1
+        rollout_done = bool(done) or (steps >= max_length)
 
         # record result of taking that action
         obs.append(ob)
@@ -53,25 +69,25 @@ def sample_trajectory(
 
         ob = next_ob  # jump to next timestep
 
-        # end the rollout if the rollout ended
         if rollout_done:
             break
 
-    episode_statistics = {"l": steps, "r": np.sum(rewards)}
-    if "episode" in info:
+    episode_statistics = {"l": steps, "r": float(np.sum(rewards))}
+    if isinstance(info, dict) and "episode" in info:
         episode_statistics.update(info["episode"])
 
-    env.close()
+    # 注意：不要在这里 env.close()，sample_n_trajectories 会反复用同一个 env
 
     return {
         "observation": np.array(obs, dtype=np.float32),
         "image_obs": np.array(image_obs, dtype=np.uint8),
         "reward": np.array(rewards, dtype=np.float32),
-        "action": np.array(acs, dtype=np.float32),
+        "action": np.array(acs),  # DQN/离散动作也能存；需要 float32 再转也可以
         "next_observation": np.array(next_obs, dtype=np.float32),
         "terminal": np.array(terminals, dtype=np.float32),
         "episode_statistics": episode_statistics,
     }
+
 
 
 def sample_trajectories(

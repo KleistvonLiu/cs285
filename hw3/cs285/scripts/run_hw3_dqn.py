@@ -75,11 +75,13 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     def reset_env_training():
         nonlocal observation
 
-        observation = env.reset()
+        reset_out = env.reset()
+        # Gym new API: (obs, info)
+        if isinstance(reset_out, tuple):
+            observation = reset_out[0]
+        else:
+            observation = reset_out
 
-        assert not isinstance(
-            observation, tuple
-        ), "env.reset() must return np.ndarray - make sure your Gym version uses the old step API"
         observation = np.asarray(observation)
 
         if isinstance(replay_buffer, MemoryEfficientReplayBuffer):
@@ -89,23 +91,61 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
 
     for step in tqdm.trange(config["total_steps"], dynamic_ncols=True):
         epsilon = exploration_schedule.value(step)
-        
+
         # TODO(student): Compute action
-        action = ...
+        # epsilon-greedy
+        if np.random.rand() < epsilon:
+            action = env.action_space.sample()
+        else:
+            action = agent.get_action(observation)
+            # 兼容 agent 返回 np.array([a]) / torch tensor / python int 等情况
+            if isinstance(action, np.ndarray):
+                action = int(action.squeeze().item())
+            elif torch.is_tensor(action):
+                action = int(action.detach().cpu().item())
+            else:
+                action = int(action)
 
         # TODO(student): Step the environment
+        step_out = env.step(action)
+
+        # Gym new API: obs, reward, terminated, truncated, info
+        if isinstance(step_out, tuple) and len(step_out) == 5:
+            next_observation, reward, terminated, truncated, info = step_out
+            done = bool(terminated or truncated)
+
+            # 保持作业代码原本的 truncated 读取方式兼容
+            info = dict(info)
+            info["TimeLimit.truncated"] = bool(truncated)
+        else:
+            # Old API: obs, reward, done, info
+            next_observation, reward, done, info = step_out
 
         next_observation = np.asarray(next_observation)
         truncated = info.get("TimeLimit.truncated", False)
+
+        # 对 TimeLimit 截断：通常不当作真正 terminal（允许 bootstrap）
+        terminal = bool(done and (not truncated))
 
         # TODO(student): Add the data to the replay buffer
         if isinstance(replay_buffer, MemoryEfficientReplayBuffer):
             # We're using the memory-efficient replay buffer,
             # so we only insert next_observation (not observation)
-            ...
+            replay_buffer.insert(
+                observation=next_observation[-1, ...],  # 只存最新一帧
+                action=action,
+                reward=reward,
+                done=terminal,
+            )
         else:
             # We're using the regular replay buffer
-            ...
+            replay_buffer.insert(
+                observation=observation,
+                action=action,
+                reward=reward,
+                next_observation=next_observation,
+                done=terminal,
+            )
 
         # Handle episode termination
         if done:
@@ -119,14 +159,23 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         # Main DQN training loop
         if step >= config["learning_starts"]:
             # TODO(student): Sample config["batch_size"] samples from the replay buffer
-            batch = ...
+            batch = replay_buffer.sample(config["batch_size"])
 
             # Convert to PyTorch tensors
             batch = ptu.from_numpy(batch)
-
+            
             # TODO(student): Train the agent. `batch` is a dictionary of numpy arrays,
-            update_info = ...
+            # update_info = agent.train(batch)
+            done_key = "dones" if "dones" in batch else "terminal"
 
+            update_info = agent.update(
+                obs=batch["observations"],
+                action=batch["actions"],
+                reward=batch["rewards"],
+                next_obs=batch["next_observations"],
+                done=batch[done_key],
+                step=step,
+            )
             # Logging code
             update_info["epsilon"] = epsilon
             update_info["lr"] = agent.lr_scheduler.get_last_lr()[0]
