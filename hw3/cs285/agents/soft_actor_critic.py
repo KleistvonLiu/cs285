@@ -161,8 +161,12 @@ class SoftActorCritic(nn.Module):
             assert (
                 num_critic_networks >= 2
             ), "redq requires at least 2 critic networks"
-            critic_idcs = torch.randperm(num_critic_networks, device=next_qs.device)[:2]
-            next_qs = torch.min(next_qs[critic_idcs], dim=0).values
+            batch_idcs = torch.arange(batch_size, device=next_qs.device)
+            critic_idcs = torch.randint(
+                0, num_critic_networks, (2, batch_size), device=next_qs.device
+            )
+            sampled_qs = next_qs[critic_idcs, batch_idcs[None, :]]
+            next_qs = torch.min(sampled_qs, dim=0).values
         else:
             # Default, we don't need to do anything.
             pass
@@ -191,6 +195,9 @@ class SoftActorCritic(nn.Module):
         Update the critic networks by computing target values and minimizing Bellman error.
         """
         (batch_size,) = reward.shape
+        # Ensure scalar shapes and types
+        reward = reward.view(batch_size)
+        done = done.view(batch_size).float()
 
         # Compute target values
         # Important: we don't need gradients for target values!

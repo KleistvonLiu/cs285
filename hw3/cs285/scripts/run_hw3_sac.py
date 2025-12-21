@@ -61,7 +61,11 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
 
     replay_buffer = ReplayBuffer(config["replay_buffer_capacity"])
 
-    observation = env.reset()
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        observation = reset_out[0]
+    else:
+        observation = reset_out
 
     for step in tqdm.trange(config["total_steps"], dynamic_ncols=True):
         if step < config["random_steps"]:
@@ -71,7 +75,16 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
             action = agent.get_action(observation)
 
         # Step the environment and add the data to the replay buffer
-        next_observation, reward, done, info = env.step(action)
+        step_out = env.step(action)
+        # Gym new API: obs, reward, terminated, truncated, info
+        if isinstance(step_out, tuple) and len(step_out) == 5:
+            next_observation, reward, terminated, truncated, info = step_out
+            done = bool(terminated or truncated)
+            info = dict(info)
+            info["TimeLimit.truncated"] = bool(truncated)
+        else:
+            # Old API: obs, reward, done, info
+            next_observation, reward, done, info = step_out
         replay_buffer.insert(
             observation=observation,
             action=action,
@@ -83,7 +96,11 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         if done:
             logger.log_scalar(info["episode"]["r"], "train_return", step)
             logger.log_scalar(info["episode"]["l"], "train_ep_len", step)
-            observation = env.reset()
+            reset_out = env.reset()
+            if isinstance(reset_out, tuple):
+                observation = reset_out[0]
+            else:
+                observation = reset_out
         else:
             observation = next_observation
 
