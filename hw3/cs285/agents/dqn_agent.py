@@ -87,7 +87,9 @@ class DQNAgent(nn.Module):
             next_qa_values = self.target_critic(next_obs)  # (B, A)
 
             if self.use_double_q:
-                raise NotImplementedError
+                # Double Q: action selection by online critic, evaluation by target critic
+                online_next_qa_values = self.critic(next_obs)  # (B, A)
+                next_action = torch.argmax(online_next_qa_values, dim=1)  # (B,)
             else:
                 # a* = argmax_a' Q_target(s', a')  (standard DQN)
                 next_action = torch.argmax(next_qa_values, dim=1)  # (B,)
