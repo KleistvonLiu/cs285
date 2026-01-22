@@ -10,8 +10,6 @@ class HalfCheetahEnv(mujoco_env.MujocoEnv, utils.EzPickle):
             "human",
             "rgb_array",
             "depth_array",
-            "single_rgb_array",
-            "single_depth_array",
         ],
         "render_fps": 100,
     }
@@ -56,7 +54,7 @@ class HalfCheetahEnv(mujoco_env.MujocoEnv, utils.EzPickle):
         front_leg = observations[:, 6].copy()
         front_shin = observations[:, 7].copy()
         front_foot = observations[:, 8].copy()
-        zeros = np.zeros((observations.shape[0],)).copy()
+        zeros = np.zeros((observations.shape[0],), dtype=bool)
 
         # ranges
         leg_range = 0.2
@@ -114,7 +112,9 @@ class HalfCheetahEnv(mujoco_env.MujocoEnv, utils.EzPickle):
             "rewards": self.reward_dict,
             "score": score,
         }
-        return ob, rew, done, env_info
+        terminated = bool(done)
+        truncated = False
+        return ob, rew, terminated, truncated, env_info
 
     def _get_obs(self):
         self.obs_dict = {}
@@ -137,7 +137,7 @@ class HalfCheetahEnv(mujoco_env.MujocoEnv, utils.EzPickle):
         self.reset_pose = self.init_qpos + self.np_random.uniform(
             low=-0.1, high=0.1, size=self.model.nq
         )
-        self.reset_vel = self.init_qvel + self.np_random.randn(self.model.nv) * 0.1
+        self.reset_vel = self.init_qvel + self.np_random.normal(size=self.model.nv) * 0.1
 
         # reset the env to that pose/vel
         return self.do_reset(self.reset_pose.copy(), self.reset_vel.copy())

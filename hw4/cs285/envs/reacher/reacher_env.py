@@ -12,8 +12,6 @@ class Reacher7DOFEnv(mujoco_env.MujocoEnv, utils.EzPickle):
             "human",
             "rgb_array",
             "depth_array",
-            "single_rgb_array",
-            "single_depth_array",
         ],
         "render_fps": 50,
     }
@@ -45,7 +43,6 @@ class Reacher7DOFEnv(mujoco_env.MujocoEnv, utils.EzPickle):
         self.skip = self.frame_skip
         if self.render_mode == "rgb_array":
             super().render()
-            self.renderer.render_step()
 
     def _get_obs(self):
         return np.concatenate(
@@ -67,7 +64,9 @@ class Reacher7DOFEnv(mujoco_env.MujocoEnv, utils.EzPickle):
         # finalize step
         env_info = {"ob": ob, "rewards": self.reward_dict, "score": score}
 
-        return ob, reward, done, env_info
+        terminated = bool(done)
+        truncated = False
+        return ob, reward, terminated, truncated, env_info
 
     def get_score(self, obs):
         hand_pos = obs[-6:-3]
@@ -105,7 +104,7 @@ class Reacher7DOFEnv(mujoco_env.MujocoEnv, utils.EzPickle):
         self.reward_dict["r_total"] = -10 * dist
 
         # done is always false for this env
-        dones = np.zeros((observations.shape[0],))
+        dones = np.zeros((observations.shape[0],), dtype=bool)
 
         # return
         if not batch_mode:
@@ -117,7 +116,7 @@ class Reacher7DOFEnv(mujoco_env.MujocoEnv, utils.EzPickle):
 
         self.model.site_pos[self.target_sid] = [0.1, 0.1, 0.1]
 
-        observation, _reward, done, _info = self.step(np.zeros(7))
+        observation, _reward, _terminated, _truncated, _info = self.step(np.zeros(7))
         ob = self._get_obs()
 
         return ob

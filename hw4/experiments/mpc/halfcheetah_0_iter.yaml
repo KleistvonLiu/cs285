@@ -2,8 +2,29 @@ env_name: cheetah-cs285-v0
 exp_name: cheetah_0iter
 
 base_config: mpc
-num_layers: 1
-hidden_size: 32
+
+# configuration 1
+# num_layers: 1
+# hidden_size: 32
+
+# num_iters: 1
+# initial_batch_size: 20000
+# num_agent_train_steps_per_iter: 500
+# num_eval_trajectories: 0
+
+# configuration 2
+# num_layers: 2
+# hidden_size: 64
+
+# num_iters: 1
+# initial_batch_size: 20000
+# num_agent_train_steps_per_iter: 500
+# num_eval_trajectories: 0
+
+# configuration 3
+num_layers: 2
+hidden_size: 64
+learning_rate: 1e-2
 
 num_iters: 1
 initial_batch_size: 20000

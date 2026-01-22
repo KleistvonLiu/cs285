@@ -125,7 +125,7 @@ class Obstacles(gym.Env):
         self.reward_dict["r_total"] = self.reward_dict["dist"]
 
         # done
-        dones = np.zeros((observations.shape[0],))
+        dones = np.zeros((observations.shape[0],), dtype=bool)
         dones[dist < self.eps] = 1
 
         # check oob
@@ -156,7 +156,9 @@ class Obstacles(gym.Env):
         score = self.get_score(ob)
         env_info = {"ob": ob, "rewards": self.reward_dict, "score": score}
 
-        return ob, reward, done, env_info
+        terminated = bool(done)
+        truncated = False
+        return ob, reward, terminated, truncated, env_info
 
     ########################################
     # utility functions
