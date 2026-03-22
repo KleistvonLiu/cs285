@@ -46,7 +46,9 @@ class RNDAgent(DQNAgent):
         Update the RND network using the observations.
         """
         # TODO(student): update the RND network
-        loss = ...
+        targets = self.rnd_target_net(obs)
+        predictions = self.rnd_net(obs)
+        loss = torch.mean((predictions - targets) ** 2)
 
         self.rnd_optimizer.zero_grad()
         loss.backward()
@@ -65,14 +67,21 @@ class RNDAgent(DQNAgent):
     ):
         with torch.no_grad():
             # TODO(student): Compute RND bonus for batch and modify rewards
-            rnd_error = ...
+            targets = self.rnd_target_net(next_observations)
+            predictions = self.rnd_net(next_observations)
+            rnd_error = torch.norm(predictions - targets, dim=-1)
+            rnd_error = (rnd_error - rnd_error.mean()) / (
+                rnd_error.std(unbiased=False) + 1e-8
+            )
+            rewards = rewards.view(-1)
+            rnd_error = rnd_error.view(rewards.shape)
             assert rnd_error.shape == rewards.shape
-            rewards = ...
+            rewards = rewards + self.rnd_weight * rnd_error
 
         metrics = super().update(observations, actions, rewards, next_observations, dones, step)
 
         # Update the RND network.
-        rnd_loss = self.update_rnd(observations)
+        rnd_loss = self.update_rnd(next_observations)
         metrics["rnd_loss"] = rnd_loss
 
         return metrics

@@ -338,8 +338,8 @@ class Pointmass(gym.Env):
     def seed(self, seed):
         np.random.seed(seed)
 
-    def reset(self, seed=None):
-        if seed:
+    def reset(self, seed=None, options=None):
+        if seed is not None:
             self.seed(seed)
 
         self.plt.clf()
@@ -347,7 +347,8 @@ class Pointmass(gym.Env):
 
         self.state = self.fixed_start.copy()
         self.num_runs += 1
-        return self._normalize_obs(self.state.copy())
+        obs = self._normalize_obs(self.state.copy())
+        return obs, {}
 
     def _get_distance(self, obs, goal):
         """Compute the shortest path distance.
@@ -415,7 +416,8 @@ class Pointmass(gym.Env):
         self.state = self.simulate_step(self.state, action)
 
         dist = np.linalg.norm(self.state - self.fixed_goal)
-        done = (dist < self.epsilon) or (self.timesteps_left == 0)
+        terminated = dist < self.epsilon
+        truncated = self.timesteps_left == 0
         ns = self._normalize_obs(self.state.copy())
 
         if self.dense_reward:
@@ -423,7 +425,7 @@ class Pointmass(gym.Env):
         else:
             reward = int(dist < self.epsilon) - 1
 
-        return ns, reward, done, {}
+        return ns, reward, bool(terminated), bool(truncated), {}
 
     @property
     def walls(self):

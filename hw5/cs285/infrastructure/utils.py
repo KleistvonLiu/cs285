@@ -15,7 +15,12 @@ def sample_trajectory(
     env: gym.Env, policy: MLPPolicy, max_length: int, render: bool = False
 ) -> Dict[str, np.ndarray]:
     """Sample a rollout in the environment from a policy."""
-    ob = env.reset()
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        ob, info = reset_out
+    else:
+        ob, info = reset_out, {}
+    ob = np.asarray(ob)
     obs, acs, rewards, next_obs, terminals, image_obs = [], [], [], [], [], []
     steps = 0
 
@@ -38,11 +43,20 @@ def sample_trajectory(
         ac = policy.get_action(ob)
 
         # TODO: take that action and get reward and next ob
-        next_ob, rew, done, info = env.step(ac)
+        step_out = env.step(ac)
+        if isinstance(step_out, tuple) and len(step_out) == 5:
+            next_ob, rew, terminated, truncated, step_info = step_out
+            done = bool(terminated or truncated)
+            info = dict(step_info)
+            info.setdefault("TimeLimit.truncated", bool(truncated))
+        else:
+            next_ob, rew, done, step_info = step_out
+            info = step_info
+        next_ob = np.asarray(next_ob)
 
         # TODO rollout can end due to done, or due to max_length
         steps += 1
-        rollout_done = done or steps > max_length  # HINT: this is either 0 or 1
+        rollout_done = bool(done) or steps > max_length  # HINT: this is either 0 or 1
 
         # record result of taking that action
         obs.append(ob)

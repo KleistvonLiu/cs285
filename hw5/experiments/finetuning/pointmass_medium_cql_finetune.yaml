@@ -1,0 +1,14 @@
+base_config: "cql"
+env_name: "PointmassMedium-v0"
+exp_name: "pointmass_medium_cql"
+use_double_q: true
+total_steps: 200000
+offline_steps: 100000
+dataset_name: "pointmass_medium_rnd"
+
+cql_alpha: 0.1
+
+hidden_size: 64
+num_layers: 2
+
+learning_rate: 0.001

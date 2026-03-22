@@ -51,15 +51,80 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     # Replay buffer
     replay_buffer = ReplayBuffer(capacity=config["total_steps"])
 
-    observation = env.reset()
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        observation, info = reset_out
+    else:
+        observation, info = reset_out, {}
 
     recent_observations = []
 
     num_offline_steps = config["offline_steps"]
     num_online_steps = config["total_steps"] - num_offline_steps
 
+    dataset_file = os.path.join(args.dataset_dir, f"{config['dataset_name']}.pkl")
+    with open(dataset_file, "rb") as f:
+        dataset = pickle.load(f)
+
+    num_dataset_entries = min(dataset.size, dataset.max_size)
+    for idx in range(num_dataset_entries):
+        replay_buffer.insert(
+            observation=dataset.observations[idx],
+            action=dataset.actions[idx],
+            reward=dataset.rewards[idx],
+            next_observation=dataset.next_observations[idx],
+            done=dataset.dones[idx],
+        )
+
     for step in tqdm.trange(config["total_steps"], dynamic_ncols=True):
         # TODO(student): Borrow code from another online training script here. Only run the online training loop after `num_offline_steps` steps.
+        epsilon = None
+        if step >= num_offline_steps:
+            if step == num_offline_steps:
+                reset_out = env.reset()
+                if isinstance(reset_out, tuple):
+                    observation, info = reset_out
+                else:
+                    observation, info = reset_out, {}
+
+            online_step = step - num_offline_steps
+            if exploration_schedule is not None:
+                epsilon = exploration_schedule.value(online_step)
+                action = agent.get_action(observation, epsilon)
+            else:
+                action = agent.get_action(observation)
+
+            step_out = env.step(action)
+            if isinstance(step_out, tuple) and len(step_out) == 5:
+                next_observation, reward, terminated, truncated, info = step_out
+                done = bool(terminated or truncated)
+                info = dict(info)
+                info.setdefault("TimeLimit.truncated", bool(truncated))
+            else:
+                next_observation, reward, done, info = step_out
+                truncated = info.get("TimeLimit.truncated", False)
+            next_observation = np.asarray(next_observation)
+
+            replay_buffer.insert(
+                observation=observation,
+                action=action,
+                reward=reward,
+                done=done and not truncated,
+                next_observation=next_observation,
+            )
+            recent_observations.append(observation)
+
+            if done:
+                reset_out = env.reset()
+                if isinstance(reset_out, tuple):
+                    observation, _ = reset_out
+                else:
+                    observation = reset_out
+
+                logger.log_scalar(info["episode"]["r"], "train_return", step)
+                logger.log_scalar(info["episode"]["l"], "train_ep_len", step)
+            else:
+                observation = next_observation
 
         # Main training loop
         batch = replay_buffer.sample(config["batch_size"])
@@ -108,15 +173,16 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
                 logger.log_scalar(np.min(ep_lens), "eval/ep_len_min", step)
 
         if step % args.visualize_interval == 0:
-            env_pointmass: Pointmass = env.unwrapped
-            observations = np.stack(recent_observations)
-            recent_observations = []
-            logger.log_figure(
-                visualize(env_pointmass, agent, observations),
-                "exploration_trajectories",
-                step,
-                "eval",
-            )
+            if recent_observations:
+                env_pointmass: Pointmass = env.unwrapped
+                observations = np.stack(recent_observations)
+                recent_observations = []
+                logger.log_figure(
+                    visualize(env_pointmass, agent, observations),
+                    "exploration_trajectories",
+                    step,
+                    "eval",
+                )
 
     # Save the final dataset
     dataset_file = os.path.join(args.dataset_dir, f"{config['dataset_name']}.pkl")
@@ -129,6 +195,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
         env_pointmass, agent, replay_buffer.observations[: config["total_steps"]]
     )
     fig.suptitle("State coverage")
+    os.makedirs("exploration", exist_ok=True)
     filename = os.path.join("exploration", f"{config['log_name']}.png")
     fig.savefig(filename)
     print("Saved final heatmap to", filename)

@@ -77,7 +77,11 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     # Replay buffer
     replay_buffer = ReplayBuffer(capacity=config["total_steps"])
 
-    observation = env.reset()
+    reset_out = env.reset()
+    if isinstance(reset_out, tuple):
+        observation, info = reset_out
+    else:
+        observation, info = reset_out, {}
 
     recent_observations = []
 
@@ -89,10 +93,16 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
             epsilon = None
             action = agent.get_action(observation)
 
-        next_observation, reward, done, info = env.step(action)
+        step_out = env.step(action)
+        if isinstance(step_out, tuple) and len(step_out) == 5:
+            next_observation, reward, terminated, truncated, info = step_out
+            done = bool(terminated or truncated)
+            info = dict(info)
+            info.setdefault("TimeLimit.truncated", bool(truncated))
+        else:
+            next_observation, reward, done, info = step_out
+            truncated = info.get("TimeLimit.truncated", False)
         next_observation = np.asarray(next_observation)
-
-        truncated = info.get("TimeLimit.truncated", False)
 
         replay_buffer.insert(
             observation=observation,
@@ -105,7 +115,11 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
 
         # Handle episode termination
         if done:
-            observation = env.reset()
+            reset_out = env.reset()
+            if isinstance(reset_out, tuple):
+                observation, _ = reset_out
+            else:
+                observation = reset_out
 
             logger.log_scalar(info["episode"]["r"], "train_return", step)
             logger.log_scalar(info["episode"]["l"], "train_ep_len", step)
@@ -179,6 +193,7 @@ def run_training_loop(config: dict, logger: Logger, args: argparse.Namespace):
     # Render final heatmap
     fig = visualize(env_pointmass, agent, replay_buffer.observations[:config["total_steps"]])
     fig.suptitle("State coverage")
+    os.makedirs("exploration_visualization", exist_ok=True)
     filename = os.path.join("exploration_visualization", f"{config['log_name']}.png")
     fig.savefig(filename)
     print("Saved final heatmap to", filename)

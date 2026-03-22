@@ -38,7 +38,15 @@ class IQLAgent(AWACAgent):
         action_dist: Optional[torch.distributions.Categorical] = None,
     ):
         # TODO(student): Compute advantage with IQL
-        return ...
+        batch_size = observations.shape[0]
+        if actions.dtype != torch.long:
+            actions = actions.long()
+        actions = actions.view(batch_size)
+
+        qa_values = self.critic(observations)
+        q_values = qa_values.gather(1, actions.view(batch_size, 1)).squeeze(1)
+        vs = self.value_critic(observations).squeeze(-1)
+        return q_values - vs
 
     def update_q(
         self,
@@ -52,7 +60,21 @@ class IQLAgent(AWACAgent):
         Update Q(s, a)
         """
         # TODO(student): Update Q(s, a) to match targets (based on V)
-        loss = ...
+        batch_size = rewards.shape[0]
+        if actions.dtype != torch.long:
+            actions = actions.long()
+        actions = actions.view(batch_size)
+        rewards = rewards.view(batch_size)
+        dones = dones.view(batch_size).float()
+
+        qa_values = self.critic(observations)
+        q_values = qa_values.gather(1, actions.view(batch_size, 1)).squeeze(1)
+
+        with torch.no_grad():
+            next_vs = self.target_value_critic(next_observations).squeeze(-1)
+            target_values = rewards + self.discount * (1.0 - dones) * next_vs
+
+        loss = self.critic_loss(q_values, target_values)
 
         self.critic_optimizer.zero_grad()
         loss.backward()
@@ -78,7 +100,9 @@ class IQLAgent(AWACAgent):
         Compute the expectile loss for IQL
         """
         # TODO(student): Compute the expectile loss
-        return ...
+        diff = target_qs - vs
+        weight = torch.where(diff > 0, expectile, 1 - expectile)
+        return (weight * diff.pow(2)).mean()
 
     def update_v(
         self,
@@ -89,9 +113,18 @@ class IQLAgent(AWACAgent):
         Update the value network V(s) using targets Q(s, a)
         """
         # TODO(student): Compute target values for V(s)
+        batch_size = observations.shape[0]
+        if actions.dtype != torch.long:
+            actions = actions.long()
+        actions = actions.view(batch_size)
+
+        with torch.no_grad():
+            qa_values = self.critic(observations)
+            target_values = qa_values.gather(1, actions.view(batch_size, 1)).squeeze(1)
 
         # TODO(student): Update V(s) using the loss from the IQL paper
-        loss = ...
+        vs = self.value_critic(observations).squeeze(-1)
+        loss = self.iql_expectile_loss(self.expectile, vs, target_values)
 
         self.value_critic_optimizer.zero_grad()
         loss.backward()

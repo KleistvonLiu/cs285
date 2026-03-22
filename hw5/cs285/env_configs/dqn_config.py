@@ -17,7 +17,7 @@ def basic_dqn_config(
     num_layers: int = 2,
     learning_rate: float = 1e-3,
     total_steps: int = 1000000,
-    discount: float = 0.95,
+    discount: float = 0.99,
     target_update_period: int = 300,
     clip_grad_norm: Optional[float] = None,
     use_double_q: bool = True,
@@ -41,7 +41,7 @@ def basic_dqn_config(
         return torch.optim.lr_scheduler.ConstantLR(optimizer, factor=1.0)
 
     exploration_schedule = ConstantSchedule(
-        0.3
+        0.1
     )
 
     def make_env():

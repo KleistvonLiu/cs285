@@ -10,3 +10,5 @@ cql_alpha: 1.0
 
 hidden_size: 64
 num_layers: 2
+
+learning_rate: 0.1

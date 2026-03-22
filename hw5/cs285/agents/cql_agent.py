@@ -42,6 +42,13 @@ class CQLAgent(DQNAgent):
 
         # TODO(student): modify the loss to implement CQL
         # Hint: `variables` includes qa_values and q_values from your CQL implementation
-        loss = loss + ...
+        qa_values = variables["qa_values"]
+        q_values = variables["q_values"]
+        logsumexp = torch.logsumexp(
+            qa_values / self.cql_temperature, dim=1
+        ) * self.cql_temperature
+        cql_loss = (logsumexp - q_values).mean()
+        loss = loss + self.cql_alpha * cql_loss
+        metrics["cql_loss"] = cql_loss.item()
 
         return loss, metrics, variables
